@@ -1,0 +1,10 @@
+# BOGO-Std-v1 Figure, Audit, and Manuscript Build Environment (Python 3.10-3.12)
+# Run `pip freeze > requirements_pinned.txt` on the analysis workstation prior to Zenodo archival
+numpy>=1.26,<2.1
+scipy>=1.13
+pandas>=2.2
+scikit-learn>=1.5
+statsmodels>=0.14
+matplotlib>=3.8
+openpyxl>=3.1
+python-docx>=1.1

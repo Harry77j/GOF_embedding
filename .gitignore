@@ -1,0 +1,9 @@
+*.docx
+~$*.docx
+*.xlsx
+*.pdf
+*.png
+*.svg
+__pycache__/
+*.pyc
+.DS_Store
