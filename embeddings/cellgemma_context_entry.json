@@ -1,0 +1,22 @@
+{
+  "total_cells_5_conditions": 38139,
+  "topk": 1000,
+  "DMSO_basal_only": {
+    "all_14506_ever_in_topk": 9370,
+    "all_14506_pct_never_in_topk": 35.41,
+    "reporter_7396_ever_in_topk": 4492,
+    "reporter_7396_pct_never_in_topk": 39.26,
+    "silent_1975_ever_in_topk": 217,
+    "silent_1975_pct_never_in_topk": 89.01
+  },
+  "Pooled_5_conditions_38139_cells": {
+    "all_14506_detected_ge1_UMI": 13624,
+    "all_14506_ever_in_topk_ge1_cell": 11437,
+    "all_14506_pct_never_in_topk": 21.16,
+    "silent_1975_detected_ge1_UMI": 1442,
+    "silent_1975_ever_in_topk_ge1_cell": 563,
+    "silent_1975_in_topk_ge5_cells": 245,
+    "silent_1975_pct_never_in_topk_ge1_cell": 71.49,
+    "silent_1975_pct_excluded_at_ge5_cells": 87.59
+  }
+}
