@@ -4,7 +4,7 @@ Official standardized corpus, categorized 9-backbone embeddings, strict outer-fo
 **"Single-copy gain-of-function benchmarks separate host-contextual virtual cells from host-independent priors"**
 
 - **GitHub Repository**: https://github.com/Harry77j/GOF_embedding (release `v0.1`)
-- **Zenodo Permanent Archive**: https://doi.org/10.5281/zenodo.25322277
+- **Zenodo Permanent Archive**: https://doi.org/10.5281/zenodo.25390257
 
 ## Repository Layout
 ```text
