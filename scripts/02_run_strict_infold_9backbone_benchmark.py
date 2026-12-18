@@ -24,7 +24,7 @@ warnings.filterwarnings('ignore')
 for v in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS'):
     os.environ.setdefault(v, os.environ.get('N_JOBS', '24'))
 sys.path.insert(0, '.')
-import v8_perm_engine as _v8pe
+import bogo_perm_stats as _v8pe
 import numpy as np
 import pandas as pd
 try:
@@ -836,12 +836,12 @@ def load_emb_both(path):
         df['ORF_ID'] = oids
     return (df.dropna().groupby('ORF_ID').mean().reindex(BOGO_OIDS).values.astype(np.float64), sym_d)
 E_esm, esm_sym_d = load_emb_both(find_first(['esm2_out/esm2_emb.npz']))
-E_gpt, gpt_sym_d = load_emb_both(find_first(['emb_genept.npz', 'genept_emb.npz']))
+E_gpt, gpt_sym_d = load_emb_both(find_first(['genept_emb.npz', 'genept_emb.npz']))
 E_cg, cg_sym_d = load_emb_both(find_first(['cellgemma_out/cellgemma_gene_tokens.npz', 'cellgemma_gene_tokens.npz']))
 E_gf_st, _ = load_emb_both(find_first(['emb_geneformer.npz', 'geneformer_emb.npz']))
 E_gf_dmso, _ = load_emb_both(find_first(['hela_ctx_emb.npz']))
 E_jcri, _ = load_emb_both(find_first(['jump_crispr_v10a_harmony_bogo.npz', 'crispr_v10a_harmony.npz']))
-E_jorf, _ = load_emb_both(find_first(['jump_orf_v10a_harmony_bogo.npz', 'orf_v10a_featselect.npz']))
+E_jorf, _ = load_emb_both(find_first(['jump_orf_v10a_harmony_bogo.npz', 'jump_orf_v10a_featselect_bogo.npz']))
 gf5_l = [m for m in [load_emb_both(find_first([fn]))[0] for fn in ['hela_ctx_emb.npz', 'hela_ctx_TFT.npz', 'hela_ctx_DOX.npz', 'hela_ctx_CDDP.npz', 'hela_ctx_PTX.npz']] if m is not None]
 E_gf_5pool = np.nanmean(np.stack(gf5_l, axis=0), axis=0) if gf5_l else None
 kg_sym_d = {}

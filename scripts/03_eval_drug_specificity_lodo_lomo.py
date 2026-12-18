@@ -1,6 +1,6 @@
 import os as _os_v8, sys as _sys_v8
 _sys_v8.path.insert(0, _os_v8.path.dirname(_os_v8.path.abspath(__file__)))
-import v8_perm_engine as _v8pe
+import bogo_perm_stats as _v8pe
 #!/usr/bin/env python3
 """
 PRE-LOCK FINAL PATCH & INTEGRITY VERIFICATION (`run_frozen_block2_patch_and_verify.py`, ~2 min)
