@@ -58,7 +58,7 @@ from sklearn.preprocessing import StandardScaler
 T0 = time.time()
 ALPHAS_UNIFIED = np.logspace(-0.5, 5.0, 16)
 
-BASE_AI  = "."
+BASE_AI  = os.environ.get("BOGO_BASE_DIR", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT_DIR  = os.path.join(BASE_AI, "bogo_standardized_corpus")
 EXT_DIR  = "./external_data/external_gof"
 os.makedirs(OUT_DIR, exist_ok=True)
@@ -66,7 +66,7 @@ os.makedirs(OUT_DIR, exist_ok=True)
 P_CORPUS   = os.path.join(OUT_DIR, "BOGO_FullORFeome_Standardized_Corpus_v1.pkl")
 P_ALIAS    = os.path.join(BASE_AI, "alias_map.pkl")
 P_HSR_LIST = "./external_data/rnaseq_analysis/RQ023682/RQ023682_db/20240522_HSR.xlsx"
-P_HSR_FULL = "./external_data/DATA1/kimlab_gdrive/KBJ/20241121_백업/2.Work/결과값/Bioinformatic/Harry/High Saturation Retesting/RQ024918_all_meanFC_allpval.xlsx"
+P_HSR_FULL = "./external_data/DATA1/lab_gdrive/KBJ/20241121_백업/2.Work/결과값/Bioinformatic/Harry/High Saturation Retesting/RQ024918_all_meanFC_allpval.xlsx"
 P_PRIM_RAW = "./external_data/rnaseq_analysis/RQ023682/RQ023682_db/RQ023682_merged.xlsx"
 P_ORCS     = os.path.join(EXT_DIR, "BIOGRID-ORCS-human-LATEST.screens.tar.gz")
 

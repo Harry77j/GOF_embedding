@@ -1,6 +1,7 @@
 # External Public Input Manifest for Full Re-Execution
 
-All BOGO-Std-v1 standardized matrices and precomputed 9-backbone embeddings are bundled directly in `bogo_standardized_corpus/` and `embeddings/`.
+All BOGO-Std-v1 standardized matrices (`BOGO_FullORFeome_Standardized_Corpus_v1.parquet`) and locked out-of-fold evaluation results (`FROZEN_MASTER_LOCK_v8_STRICT_INFOLD_PERM20K.json`) are bundled in `bogo_standardized_corpus/`, and precomputed 9-backbone embedding matrices are archived at https://github.com/Harry77j/GOF_embedding and https://doi.org/10.5281/zenodo.25322277.
+
 Scripts that re-process raw external public perturbation atlases use the following publicly downloadable files:
 
 1. **Replogle et al. (2022) K562 Genome-Wide CRISPRi Perturb-seq (`ReplogleWeissman2022_K562_gwps.h5ad`)**:

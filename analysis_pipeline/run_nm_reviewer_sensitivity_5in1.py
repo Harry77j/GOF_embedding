@@ -11,7 +11,7 @@ P_CORPUS  = os.environ.get("BOGO_CORPUS_PKL", os.path.join(CORP_DIR, "BOGO_FullO
 P_ESM2    = os.environ.get("BOGO_ESM2_NPZ", os.path.join(BASE_AI, "esm2_out", "esm2_emb.npz"))
 P_HSR_REP = os.environ.get(
     "BOGO_HSR_REP_XLSX",
-    "./external_data/DATA1/kimlab_gdrive/KBJ/20241121_백업/2.Work/결과값/Bioinformatic/Harry/High Saturation Retesting/RQ024918_all_meanFC_allpval.xlsx",
+    "./external_data/DATA1/lab_gdrive/KBJ/20241121_백업/2.Work/결과값/Bioinformatic/Harry/High Saturation Retesting/RQ024918_all_meanFC_allpval.xlsx",
 )
 P_NORMAN  = os.environ.get("BOGO_NORMAN_H5AD", "./external_data/scperturb/NormanWeissman2019_filtered.h5ad")
 P_REPLOG  = os.environ.get("BOGO_REPLOGLE_H5AD", "./external_data/scperturb/ReplogleWeissman2022_K562_gwps.h5ad")

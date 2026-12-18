@@ -1,3 +1,6 @@
+import os as _os_p, sys as _sys_p
+_sys_p.path.insert(0, _os_p.path.dirname(_os_p.path.abspath(__file__)))
+_sys_p.path.insert(0, _os_p.path.dirname(_os_p.path.dirname(_os_p.path.abspath(__file__))))
 """
 COMPLETE IMMUTABLE MASTER LOCK SERIALIZER (`run_frozen_v5_serialize_blocks3to7.py`, ~12-18 min)
 Resolves Audit Items #1, #2, and Section 6 Enrichment Checkpoint in ONE deterministic float64 run:
@@ -21,6 +24,7 @@ warnings.filterwarnings('ignore')
 for v in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS'):
     os.environ.setdefault(v, os.environ.get('N_JOBS', '24'))
 sys.path.insert(0, '.')
+import v8_perm_engine as _v8pe
 import numpy as np
 import pandas as pd
 try:
@@ -401,8 +405,13 @@ def _upgrade_kg_to_deferred_v7(E_kg_orig, g_dict=None):
         has_t = np.array([bool(t.strip()) for t in texts], dtype=bool)
         print(f'  [v7 INFOLD KG] Reconstructed from kg_sentences.json ({int(has_t.sum())}/{n_tot} covered) -> strict outer-fold TF-IDF+SVD!')
         return _DeferredStringKGV7(texts, has_t, n_comp=arr.shape[1], fallback_mat=arr.copy())
-    print('  [v7 WARN] Could not reconstruct raw KG documents; keeping static E_kg_256.')
-    return E_kg_orig
+    if os.environ.get('BOGO_ALLOW_NONSTRICT_KG_FALLBACK') == '1':
+        print('  [v8 NON-STRICT OVERRIDE] Keeping static E_kg_256.')
+        return E_kg_orig
+    raise RuntimeError(
+        '[v8 STRICT FAIL-CLOSED] Raw STRING/Wikipedia KG descriptions (kg_sentences.json) could not '
+        'be reconstructed; refusing static global SVD fallback to guarantee strict outer-fold isolation.'
+    )
 
 def _same_pred_struct_v7(a, b):
     if a is b or type(a) is not type(b):
@@ -414,17 +423,25 @@ def _same_pred_struct_v7(a, b):
     return False
 
 def _wrap_boot_v7(fn):
-
     def _wrapped(Pa, Pb, Yh, ch, grp, mask=None, nb=20000, *args, **kwargs):
         res = fn(Pa, Pb, Yh, ch, grp, *args, mask=mask, nb=nb, **kwargs)
-        if isinstance(res, (tuple, list)) and len(res) >= 5:
-            _BOOT_BY_VAL[round(float(res[0]), 7)] = [float(res[3]), float(res[4])]
+        if isinstance(res, (tuple, list)) and len(res) >= 6:
+            if Pb is None:
+                _BOOT_BY_VAL[round(float(res[0]), 7)] = [float(res[3]), float(res[4])]
             if Pb is None and mask is None and (Pa is not None) and (Yh is not None) and (len(_PAIRED_256_LIFTS) < 250):
                 yh_id = id(Yh)
                 prev = _PREV_SINGLE_CALL.get(yh_id)
                 if prev is not None and _same_pred_struct_v7(prev[0], Pa):
                     l_res = fn(Pa, prev[0], Yh, ch, grp, *args, mask=None, nb=nb, **kwargs)
-                    _PAIRED_256_LIFTS[round(float(prev[1]), 6), round(float(res[0]), 6)] = {'delta_pp': float(l_res[0]), 'p_1sided': float(l_res[1]), 'ci95': [float(l_res[3]), float(l_res[4])]}
+                    _key_l = (round(float(prev[1]), 6), round(float(res[0]), 6))
+                    _dm = _v8pe.BOOT_META_BY_DELTA.get(round(float(l_res[2]), 7), {})
+                    _PAIRED_256_LIFTS[_key_l] = {
+                        'delta_pp': float(l_res[2]),
+                        'ci95': [float(l_res[3]), float(l_res[4])],
+                        'p_1sided': float(l_res[5]),
+                        'p_perm_2sided': float(_dm.get('p_perm_2sided', min(1.0, 2.0 * float(l_res[5])))),
+                        'boot_tail_prob_le0': float(_dm.get('boot_tail_prob_le0', np.nan)),
+                    }
                 _PREV_SINGLE_CALL[yh_id] = (Pa, float(res[0]))
         return res
     return _wrapped
@@ -433,31 +450,79 @@ def _enrich_lock_dict_v7(obj):
     if isinstance(obj, dict) and 'block_4A_9backbones' in obj:
         for bk, rec in obj.get('block_4A_9backbones', {}).items():
             if isinstance(rec, dict):
-                for src_k, dst_k in [('Full_Cur_Bio_ci95', 'Full_Cur_on_BioHSR_ci95'), ('Expr_ci95', 'Full_Cur_Expressed_ci95'), ('Silent_ci95', 'Full_Cur_Silent_ci95')]:
+                for src_k, dst_k in [
+                    ('Full_Cur_Bio_ci95', 'Full_Cur_on_BioHSR_ci95'),
+                    ('Expr_ci95', 'Full_Cur_Expressed_ci95'),
+                    ('Silent_ci95', 'Full_Cur_Silent_ci95'),
+                ]:
                     if src_k in rec and dst_k not in rec:
                         rec[dst_k] = rec[src_k]
-                for val_k, ci_k in [('d256_Raw_on_BioHSR', 'd256_Raw_on_BioHSR_ci95'), ('d256_Cur_on_BioHSR', 'd256_Cur_on_BioHSR_ci95'), ('d256_Raw_on_RawHSR', 'd256_Raw_on_RawHSR_ci95'), ('d256_Cur_on_RawHSR', 'd256_Cur_on_RawHSR_ci95')]:
-                    if val_k in rec and ci_k not in rec:
-                        hit = _BOOT_BY_VAL.get(round(float(rec[val_k]), 7))
-                        if hit is not None:
-                            rec[ci_k] = hit
+                for val_k, ci_k in [
+                    ('d256_Raw_on_BioHSR', 'd256_Raw_on_BioHSR_ci95'),
+                    ('d256_Cur_on_BioHSR', 'd256_Cur_on_BioHSR_ci95'),
+                    ('d256_Raw_on_RawHSR', 'd256_Raw_on_RawHSR_ci95'),
+                    ('d256_Cur_on_RawHSR', 'd256_Cur_on_RawHSR_ci95'),
+                    ('Full_Cur_on_BioHSR', 'Full_Cur_on_BioHSR_ci95'),
+                    ('Full_Cur_Expressed', 'Full_Cur_Expressed_ci95'),
+                    ('Full_Cur_Silent', 'Full_Cur_Silent_ci95'),
+                ]:
+                    if val_k in rec:
+                        v_num = round(float(rec[val_k]), 7)
+                        if ci_k not in rec and v_num in _BOOT_BY_VAL:
+                            rec[ci_k] = _BOOT_BY_VAL[v_num]
+                        if v_num in _v8pe.BOOT_META_BY_VAL:
+                            rec[val_k + '_perm_p1s'] = _v8pe.BOOT_META_BY_VAL[v_num]['p_perm_1sided']
+                            rec[val_k + '_perm_p2s'] = _v8pe.BOOT_META_BY_VAL[v_num]['p_perm_2sided']
+                            rec[val_k + '_boot_tail_le0'] = _v8pe.BOOT_META_BY_VAL[v_num]['boot_tail_prob_le0']
                 kr = (round(float(rec.get('d256_Raw_on_RawHSR', -999)), 6), round(float(rec.get('d256_Cur_on_RawHSR', -999)), 6))
+                true_dr = float(rec['d256_Cur_on_RawHSR']) - float(rec['d256_Raw_on_RawHSR'])
                 if kr in _PAIRED_256_LIFTS:
-                    rec['d256_RawHSR_Lift_pp'] = _PAIRED_256_LIFTS[kr]['delta_pp']
-                    rec['d256_RawHSR_Lift_ci95'] = _PAIRED_256_LIFTS[kr]['ci95']
-                    rec['d256_RawHSR_Lift_p1s'] = _PAIRED_256_LIFTS[kr]['p_1sided']
+                    lr = _PAIRED_256_LIFTS[kr]
+                    assert abs(lr['delta_pp'] - true_dr) < 1e-6, f'Raw lift mismatch on {bk}: {lr["delta_pp"]} vs {true_dr}'
+                    assert lr['ci95'][0] <= lr['delta_pp'] <= lr['ci95'][1], f'Raw lift outside CI on {bk}'
+                    rec['d256_RawHSR_Lift_pp'] = lr['delta_pp']
+                    rec['d256_Lift_RawHSR_pp'] = lr['delta_pp']
+                    rec['d256_RawHSR_Lift_ci95'] = lr['ci95']
+                    rec['d256_Lift_RawHSR_ci95'] = lr['ci95']
+                    rec['d256_RawHSR_Lift_p1s'] = lr['p_1sided']
+                    rec['d256_RawHSR_Lift_perm_p2s'] = lr['p_perm_2sided']
+                    rec['d256_RawHSR_Lift_boot_tail_le0'] = lr['boot_tail_prob_le0']
                 kb = (round(float(rec.get('d256_Raw_on_BioHSR', -999)), 6), round(float(rec.get('d256_Cur_on_BioHSR', -999)), 6))
+                true_db = float(rec['d256_Cur_on_BioHSR']) - float(rec['d256_Raw_on_BioHSR'])
                 if kb in _PAIRED_256_LIFTS:
-                    rec['d256_BioHSR_Lift_pp'] = _PAIRED_256_LIFTS[kb]['delta_pp']
-                    rec['d256_BioHSR_Lift_ci95'] = _PAIRED_256_LIFTS[kb]['ci95']
-                    rec['d256_BioHSR_Lift_p1s'] = _PAIRED_256_LIFTS[kb]['p_1sided']
+                    lb = _PAIRED_256_LIFTS[kb]
+                    assert abs(lb['delta_pp'] - true_db) < 1e-6, f'Bio lift mismatch on {bk}: {lb["delta_pp"]} vs {true_db}'
+                    assert lb['ci95'][0] <= lb['delta_pp'] <= lb['ci95'][1], f'Bio lift outside CI on {bk}'
+                    rec['d256_BioHSR_Lift_pp'] = lb['delta_pp']
+                    rec['d256_Lift_BioHSR_pp'] = lb['delta_pp']
+                    rec['d256_BioHSR_Lift_ci95'] = lb['ci95']
+                    rec['d256_Lift_BioHSR_ci95'] = lb['ci95']
+                    rec['d256_BioHSR_Lift_p1s'] = lb['p_1sided']
+                    rec['d256_BioHSR_Lift_perm_p2s'] = lb['p_perm_2sided']
+                    rec['d256_BioHSR_Lift_boot_tail_le0'] = lb['boot_tail_prob_le0']
         for mk, rec in obj.get('block_4B_zero_assay_models', {}).items():
             if isinstance(rec, dict):
-                for val_k, ci_k in [('BioHSR_Silent', 'BioHSR_Silent_ci95'), ('BioHSR_Expressed', 'BioHSR_Expressed_ci95')]:
-                    if val_k in rec and ci_k not in rec:
-                        hit = _BOOT_BY_VAL.get(round(float(rec[val_k]), 7))
-                        if hit is not None:
-                            rec[ci_k] = hit
+                for val_k, ci_k in [('BioHSR_Silent', 'BioHSR_Silent_ci95'), ('BioHSR_Expressed', 'BioHSR_Expressed_ci95'), ('RawHSR', 'RawHSR_ci95'), ('BioHSR', 'BioHSR_ci95')]:
+                    if val_k in rec:
+                        v_num = round(float(rec[val_k]), 7)
+                        if ci_k not in rec and v_num in _BOOT_BY_VAL:
+                            rec[ci_k] = _BOOT_BY_VAL[v_num]
+                        if v_num in _v8pe.BOOT_META_BY_VAL:
+                            rec[val_k + '_perm_p1s'] = _v8pe.BOOT_META_BY_VAL[v_num]['p_perm_1sided']
+                            rec[val_k + '_perm_p2s'] = _v8pe.BOOT_META_BY_VAL[v_num]['p_perm_2sided']
+                            rec[val_k + '_boot_tail_le0'] = _v8pe.BOOT_META_BY_VAL[v_num]['boot_tail_prob_le0']
+        for tk, rec in obj.get('block_4C_gating_bootstrap_CIs', {}).items():
+            if isinstance(rec, dict) and 'delta_pp' in rec:
+                d_num = round(float(rec['delta_pp']), 7)
+                if d_num in _v8pe.BOOT_META_BY_DELTA:
+                    rec['p_perm_2sided'] = _v8pe.BOOT_META_BY_DELTA[d_num]['p_perm_2sided']
+                    rec['boot_tail_prob_le0'] = _v8pe.BOOT_META_BY_DELTA[d_num]['boot_tail_prob_le0']
+        for pk, rec in obj.get('block_3_hsr_proliferation', {}).items():
+            if isinstance(rec, dict) and 'pct' in rec:
+                v_num = round(float(rec['pct']), 7)
+                if v_num in _v8pe.BOOT_META_BY_VAL:
+                    rec['p_perm_2sided'] = _v8pe.BOOT_META_BY_VAL[v_num]['p_perm_2sided']
+                    rec['boot_tail_prob_le0'] = _v8pe.BOOT_META_BY_VAL[v_num]['boot_tail_prob_le0']
     return obj
 _orig_json_dump_v7 = _json_v7.dump
 _orig_json_dumps_v7 = _json_v7.dumps
@@ -493,7 +558,7 @@ from sklearn.model_selection import GroupKFold
 from sklearn.preprocessing import StandardScaler
 T0 = time.time()
 ALPHAS_UNIFIED = np.logspace(-0.5, 5.0, 16)
-BASE_AI = '.'
+BASE_AI = os.environ.get("BOGO_BASE_DIR", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT_DIR = os.path.join(BASE_AI, 'bogo_standardized_corpus')
 EXT_DIR = './external_data/external_gof'
 P_CORPUS = os.path.join(OUT_DIR, 'BOGO_FullORFeome_Standardized_Corpus_v1.pkl')
@@ -505,7 +570,7 @@ P_SCRNA = './external_data/sc_temp/DMSO_v3/outs/filtered_feature_bc_matrix.h5'
 NORMAN_CANDS = ['./external_data/scperturb/NormanWeissman2019_filtered.h5ad', os.path.join(BASE_AI, 'NormanWeissman2019_filtered.h5ad')]
 P_NORMAN = next((p for p in NORMAN_CANDS if os.path.exists(p) and os.path.getsize(p) > 100000000), None)
 P_JSON_V4 = os.path.join(OUT_DIR, 'FROZEN_MASTER_LOCK_v4_FINAL.json')
-P_JSON_V5 = os.path.join(OUT_DIR, os.environ.get('BOGO_V7_OUT_JSON') or 'FROZEN_MASTER_LOCK_v7_STRICT_INFOLD_20K.json')
+P_JSON_V5 = os.path.join(OUT_DIR, os.environ.get('BOGO_V8_OUT_JSON') or 'FROZEN_MASTER_LOCK_v8_STRICT_INFOLD_PERM20K.json')
 MASTER = {}
 if os.path.exists(P_JSON_V4):
     with open(P_JSON_V4, 'r', encoding='utf-8') as jf:
@@ -637,50 +702,20 @@ def fit_predict_svd_ridge_f64(X_tr, y_tr, g_tr, X_te, alphas=ALPHAS_UNIFIED, add
 fit_predict_svd_ridge_f64 = _wrap_ridge_v7(fit_predict_svd_ridge_f64)
 
 def boot_3drug_diff(dict_A, dict_B, dict_Y, dict_ceil, groups, mask=None, nb=_NB_V7, seed=42):
-    drugs = ['Doxorubicin', 'TFT', 'Cisplatin']
-    vm = pd.notna(groups) & (mask if mask is not None else True)
-    gv = groups[vm].astype(int)
-    ug = np.unique(gv)
-    gix = [np.where(gv == g)[0] for g in ug]
-    obs_a, obs_b = ([], [])
-    for dr in drugs:
-        a, y = (dict_A[dr][vm], dict_Y[dr][vm])
-        b = dict_B[dr][vm] if dict_B is not None else np.zeros_like(a)
-        m = np.isfinite(a) & np.isfinite(b) & np.isfinite(y)
-        obs_a.append(100.0 * stats.pearsonr(a[m], y[m]).statistic / dict_ceil[dr])
-        obs_b.append(100.0 * stats.pearsonr(b[m], y[m]).statistic / dict_ceil[dr] if dict_B is not None else 0.0)
-    rng = np.random.default_rng(seed)
-    b3 = np.empty(nb, np.float64)
-    for bi in range(nb):
-        ix = np.concatenate([gix[j] for j in rng.integers(0, len(ug), size=len(ug))])
-        dv = []
-        for dr in drugs:
-            aa, yy = (dict_A[dr][vm][ix], dict_Y[dr][vm][ix])
-            bb = dict_B[dr][vm][ix] if dict_B is not None else np.zeros_like(aa)
-            m = np.isfinite(aa) & np.isfinite(bb) & np.isfinite(yy)
-            ra = stats.pearsonr(aa[m], yy[m]).statistic
-            rb = stats.pearsonr(bb[m], yy[m]).statistic if dict_B is not None else 0.0
-            dv.append(100.0 * (ra - rb) / dict_ceil[dr])
-        b3[bi] = np.mean(dv)
-    lo, hi = np.percentile(b3, [2.5, 97.5])
-    p_1s = float(_p_finite_mc(b3 <= 0.0))
-    return (float(np.mean(obs_a)), float(np.mean(obs_b)), float(np.mean(obs_a) - np.mean(obs_b)), float(lo), float(hi), p_1s)
+    return _v8pe.boot_3drug_diff_6tuple(dict_A, dict_B, dict_Y, dict_ceil, groups, mask=mask, nb=nb, seed=seed)
 boot_3drug_diff = _wrap_boot_v7(boot_3drug_diff)
 
 def boot_1target(pred, y, ceil_val, groups, nb=_NB_V7, seed=11):
-    ok = np.isfinite(pred) & np.isfinite(y) & pd.notna(groups)
-    a, yv, gv = (pred[ok], y[ok], groups[ok].astype(int))
-    ug = np.unique(gv)
-    gix = [np.where(gv == g)[0] for g in ug]
-    obs = 100.0 * stats.pearsonr(a, yv).statistic / ceil_val
-    rng = np.random.default_rng(seed)
-    arr = np.empty(nb, np.float64)
-    for i in range(nb):
-        ix = np.concatenate([gix[j] for j in rng.integers(0, len(ug), size=len(ug))])
-        arr[i] = 100.0 * stats.pearsonr(a[ix], yv[ix]).statistic / ceil_val
-    lo, hi = np.percentile(arr, [2.5, 97.5])
-    return (float(obs), float(lo), float(hi), float(_p_finite_mc(arr <= 0.0)))
-C = pd.read_pickle(P_CORPUS).reset_index(drop=True)
+    return _v8pe.boot_1target_4tuple(pred, y, ceil_val, groups, nb=nb, seed=seed)
+
+_P_CORPUS_PARQ = P_CORPUS.replace('.pkl', '.parquet')
+if os.path.exists(P_CORPUS):
+    C = pd.read_pickle(P_CORPUS).reset_index(drop=True)
+elif os.path.exists(_P_CORPUS_PARQ):
+    print(f'  [v8 LOADER] Loading standardized corpus from parquet fallback: {_P_CORPUS_PARQ}')
+    C = pd.read_parquet(_P_CORPUS_PARQ).reset_index(drop=True)
+else:
+    raise FileNotFoundError(f'Missing standardized corpus (.pkl or .parquet): {P_CORPUS}')
 C['ORF_ID'] = cid(C['ORF_ID'])
 C['NCBI'] = cid(C['NCBI'])
 BOGO_OIDS = C['ORF_ID'].values
@@ -1041,77 +1076,62 @@ print('BLOCK 4D: ZERO-ASSAY TOP-5% & TOP-10% HIT PRIORITIZATION FOLD-ENRICHMENT 
 print('=' * 102)
 
 def eval_top_pct_enrichment(P_dict, Y_dict, groups, q_frac=0.05, mask=None, nb=_NB_V7, seed=77):
-    """Directional Top-q% hit fold-enrichment (pooled across Resistance [top q%] & Sensitization [bottom q%] tails
-    across the 3 HSR drugs, with 2,000 paralog-cluster bootstrap 95% CIs)."""
-    drugs = ['Doxorubicin', 'TFT', 'Cisplatin']
-    vm = pd.notna(groups) & (mask if mask is not None else True)
-    gv = groups[vm].astype(int)
-    ug = np.unique(gv)
-    gix = [np.where(gv == g)[0] for g in ug]
+    return _v8pe.eval_top_pct_enrichment_v8(P_dict, Y_dict, groups, q_frac=q_frac, mask=mask, nb=nb, seed=seed)
 
-    def _fe_on_idx(ix):
-        folds_d = []
-        hits_tot, sel_tot = (0, 0)
-        for dr in drugs:
-            p = P_dict[dr][vm][ix]
-            y = Y_dict[dr][vm][ix]
-            ok = np.isfinite(p) & np.isfinite(y)
-            p, y = (p[ok], y[ok])
-            k = max(int(round(len(y) * q_frac)), 5)
-            t_res = np.argsort(y)[-k:]
-            p_res = np.argsort(p)[-k:]
-            ov_res = len(set(t_res) & set(p_res))
-            fe_res = ov_res / k / (k / len(y))
-            t_sen = np.argsort(y)[:k]
-            p_sen = np.argsort(p)[:k]
-            ov_sen = len(set(t_sen) & set(p_sen))
-            fe_sen = ov_sen / k / (k / len(y))
-            folds_d.append(0.5 * (fe_res + fe_sen))
-            hits_tot += ov_res + ov_sen
-            sel_tot += 2 * k
-        return (float(np.mean(folds_d)), hits_tot, sel_tot)
-    base_ix = np.arange(vm.sum())
-    fe_obs, h_obs, s_obs = _fe_on_idx(base_ix)
-    rng = np.random.default_rng(seed)
-    arr = np.empty(nb, np.float64)
-    for bi in range(nb):
-        ix = np.concatenate([gix[j] for j in rng.integers(0, len(ug), size=len(ug))])
-        arr[bi] = _fe_on_idx(ix)[0]
-    lo, hi = np.percentile(arr, [2.5, 97.5])
-    p_gt1 = float(_p_finite_mc(arr <= 1.0))
-    return (fe_obs, float(lo), float(hi), p_gt1, h_obs, s_obs)
+def eval_1target_enrichment(p_vec, y_vec, groups, q_frac=0.05, nb=_NB_V7, seed=77, k_rule='round_min5'):
+    return _v8pe.eval_1target_enrichment_v8(p_vec, y_vec, groups, q_frac=q_frac, nb=nb, seed=seed, k_rule=k_rule)
+
 MASTER['block_4D_zero_assay_hit_enrichment'] = {}
 P_cg_raw256 = saved_heads[k_cg1]['pr_256']
 P_gf5_raw256 = saved_heads['4. Geneformer-V2 5-Cond Drug-scRNA (38k)']['pr_256']
 for qf, qlbl in [(0.05, 'Top-5%'), (0.1, 'Top-10%')]:
     MASTER['block_4D_zero_assay_hit_enrichment'][qlbl] = {}
-    for m_lbl, Pd, msk in [('CellGemma-E4B Uncurated (All ORFs)', P_cg_raw256, None), ('Geneformer-V2 5-Cond Drug-scRNA (All ORFs)', P_gf5_raw256, None), ('Curated ESM-2 Zero-Assay (All ORFs)', P_esm_mt_f, None), ('Curated ESM-2 Zero-Assay (Silent ORFs)', P_esm_mt_f, is_silent_sub)]:
+    for m_lbl, Pd, msk in [
+        ('CellGemma-E4B Uncurated (All ORFs)', P_cg_raw256, None),
+        ('Geneformer-V2 5-Cond Drug-scRNA (All ORFs)', P_gf5_raw256, None),
+        ('Curated ESM-2 Zero-Assay (All ORFs)', P_esm_mt_f, None),
+        ('Curated ESM-2 Zero-Assay (Silent ORFs)', P_esm_mt_f, is_silent_sub),
+    ]:
         fe, lo, hi, pv, ho, so = eval_top_pct_enrichment(Pd, Y_hsr_bio, grp_sub, q_frac=qf, mask=msk)
-        MASTER['block_4D_zero_assay_hit_enrichment'][qlbl][m_lbl] = dict(fold_enrichment=fe, ci95=[lo, hi], p_gt_1x=pv, hits_captured=ho, total_selected=so)
-        print(f'  [{qlbl:7s}] {m_lbl:44s}: {fe:5.2f}x  95% CI [{lo:5.2f}x, {hi:5.2f}x] (p(>1x)={pv:.4f} | captured {ho}/{so})')
+        em = _v8pe.LAST_ENRICH_META.get((round(fe, 6), int(ho), int(so)), {})
+        MASTER['block_4D_zero_assay_hit_enrichment'][qlbl][m_lbl] = dict(
+            fold_enrichment=fe, ci95=[lo, hi], p_gt_1x=pv,
+            boot_tail_prob_le1=float(em.get('boot_tail_prob_le1', np.nan)),
+            hits_captured=ho, total_selected=so, precision_pct=100.0 * ho / max(so, 1)
+        )
+        print(f'  [{qlbl:7s}] {m_lbl:44s}: {fe:5.2f}x  95% CI [{lo:5.2f}x, {hi:5.2f}x] (perm p={pv:.5f} | {ho}/{so} = {100.0*ho/so:.1f}%)', flush=True)
 
-def eval_1target_enrichment(p_vec, y_vec, groups, q_frac=0.05, nb=_NB_V7, seed=77):
-    ok = np.isfinite(p_vec) & np.isfinite(y_vec) & pd.notna(groups)
-    p, y, gv = (p_vec[ok], y_vec[ok], groups[ok].astype(int))
-    ug = np.unique(gv)
-    gix = [np.where(gv == g)[0] for g in ug]
-
-    def _fe(ix):
-        pp, yy = (p[ix], y[ix])
-        k = max(int(round(len(yy) * q_frac)), 5)
-        ov_hi = len(set(np.argsort(yy)[-k:]) & set(np.argsort(pp)[-k:]))
-        ov_lo = len(set(np.argsort(yy)[:k]) & set(np.argsort(pp)[:k]))
-        return (float(0.5 * (ov_hi / k / (k / len(yy)) + ov_lo / k / (k / len(yy)))), int(ov_hi + ov_lo), int(2 * k))
-    fe0, h0, s0 = _fe(np.arange(len(y)))
-    rng = np.random.default_rng(seed)
-    arr = np.array([_fe(np.concatenate([gix[j] for j in rng.integers(0, len(ug), size=len(ug))]))[0] for _ in range(nb)])
-    lo, hi = np.percentile(arr, [2.5, 97.5])
-    return (fe0, float(lo), float(hi), float(_p_finite_mc(arr <= 1.0)), h0, s0)
 for qf, qlbl in [(0.05, 'Top-5%'), (0.1, 'Top-10%')]:
-    for pl_nm, p_key in [('HSR_Prolif: Virtual Cell FMs (0-assay)', '0. Virtual Cell FMs (CellGemma + 5-Cond scRNA, 0 wet-lab)'), ('HSR_Prolif: Curated ESM-2 (0-assay)', '1. Curated ESM-2 Sequence Alone (full 1280d, 0 wet-lab)')]:
+    for pl_nm, p_key in [
+        ('HSR_Prolif: Virtual Cell FMs (0-assay)', '0. Virtual Cell FMs (CellGemma + 5-Cond scRNA, 0 wet-lab)'),
+        ('HSR_Prolif: Curated ESM-2 (0-assay)', '1. Curated ESM-2 Sequence Alone (full 1280d, 0 wet-lab)'),
+    ]:
         fe, lo, hi, pv, ho, so = eval_1target_enrichment(OOF_prolif_ml[p_key], Y_hsr_bio['HSR_Prolif'], grp_sub, q_frac=qf)
-        MASTER['block_4D_zero_assay_hit_enrichment'][qlbl][pl_nm] = dict(fold_enrichment=fe, ci95=[lo, hi], p_gt_1x=pv, hits_captured=ho, total_selected=so)
-        print(f'  [{qlbl:7s}] {pl_nm:44s}: {fe:5.2f}x  95% CI [{lo:5.2f}x, {hi:5.2f}x] (p(>1x)={pv:.4f} | captured {ho}/{so})')
+        em = _v8pe.LAST_ENRICH_META.get((round(fe, 6), int(ho), int(so)), {})
+        MASTER['block_4D_zero_assay_hit_enrichment'][qlbl][pl_nm] = dict(
+            fold_enrichment=fe, ci95=[lo, hi], p_gt_1x=pv,
+            boot_tail_prob_le1=float(em.get('boot_tail_prob_le1', np.nan)),
+            hits_captured=ho, total_selected=so, precision_pct=100.0 * ho / max(so, 1)
+        )
+        print(f'  [{qlbl:7s}] {pl_nm:44s}: {fe:5.2f}x  95% CI [{lo:5.2f}x, {hi:5.2f}x] (perm p={pv:.5f} | {ho}/{so} = {100.0*ho/so:.1f}%)', flush=True)
+
+print('  --- [NEW v8] Per-Drug Breakdown of Main Empirical-Bayes Curated ESM-2 Hit Enrichment ---')
+MASTER['block_4D_per_drug_EB_hit_enrichment'] = {}
+for qf, qlbl in [(0.05, 'Top-5%'), (0.1, 'Top-10%')]:
+    MASTER['block_4D_per_drug_EB_hit_enrichment'][qlbl] = {}
+    sum_h, sum_s = 0, 0
+    for dr_nm in ['Doxorubicin', 'TFT', 'Cisplatin']:
+        fe_d, lo_d, hi_d, pv_d, ho_d, so_d = eval_1target_enrichment(P_esm_mt_f[dr_nm], Y_hsr_bio[dr_nm], grp_sub, q_frac=qf, seed=77)
+        em_d = _v8pe.LAST_ENRICH_META.get((round(fe_d, 6), int(ho_d), int(so_d)), {})
+        sum_h += ho_d; sum_s += so_d
+        MASTER['block_4D_per_drug_EB_hit_enrichment'][qlbl][dr_nm] = dict(
+            valid_orfs_n=int((np.isfinite(P_esm_mt_f[dr_nm]) & np.isfinite(Y_hsr_bio[dr_nm])).sum()),
+            fold_enrichment=fe_d, ci95=[lo_d, hi_d], p_gt_1x=pv_d,
+            boot_tail_prob_le1=float(em_d.get('boot_tail_prob_le1', np.nan)),
+            hits_captured=ho_d, total_selected=so_d, precision_pct=100.0 * ho_d / max(so_d, 1)
+        )
+        print(f'    [EB {qlbl:7s}] {dr_nm:14s}: {fe_d:5.2f}x  95% CI [{lo_d:5.2f}x, {hi_d:5.2f}x] (perm p={pv_d:.5f} | {ho_d}/{so_d} = {100.0*ho_d/so_d:.1f}%)', flush=True)
+    print(f'    [EB {qlbl:7s} SUM CHECK] Total captured across 3 drugs = {sum_h}/{sum_s}', flush=True)
 print('\n' + '=' * 102)
 print('BLOCK 5: SERIALIZING NON-CIRCULAR PLATFORM COVERAGE & RAW SIGNAL AUDIT')
 print('=' * 102)
@@ -1300,16 +1320,41 @@ if P_NORMAN and os.path.exists(P_NORMAN):
         med_2oof = float(np.median(strict_2oof_all131))
         if not abs(round(med_2oof, 2) - exp_med_2oof) < 1e-06:
             print('  [v7 INFOLD SHIFT vs v5/v6]', 'assert abs(round(med_2oof, 2) - exp_med_2oof) < 1e-06')
-        d_1s = np.array(one_seen_vc_pcts) - np.array(one_seen_known_only_pcts)
-        p_1s_gain = float(stats.wilcoxon(one_seen_vc_pcts, one_seen_known_only_pcts, alternative='greater').pvalue)
-        MASTER['block_6_k562_transcriptomic_vc'][arm_nm] = dict(k_subsampling_curve=k_curve, k84_single_gene=dict(n=len(sing_pcts), median_pct=med_84, mean_pct=float(np.mean(sing_pcts)), pct_positive=float(100.0 * np.mean(np.array(sing_pcts) > 0)), wilcoxon_1s_p=float(stats.wilcoxon(sing_pcts, alternative='greater').pvalue)), oracle_empirical_additive=dict(n=len(oracle_add_pcts), median_pct=float(np.median(oracle_add_pcts)), mean_pct=float(np.mean(oracle_add_pcts))), strict_both_OOF_denovo=dict(n=len(strict_2oof_all131), median_pct=med_2oof, mean_pct=float(np.mean(strict_2oof_all131)), wilcoxon_1s_p=float(stats.wilcoxon(strict_2oof_all131, alternative='greater').pvalue)), simultaneous_same_fold_both_unseen=dict(n=len(simultaneous_2unseen), median_pct=float(np.median(simultaneous_2unseen)), mean_pct=float(np.mean(simultaneous_2unseen)), wilcoxon_1s_p=float(stats.wilcoxon(simultaneous_2unseen, alternative='greater').pvalue)), one_seen_plus_one_unseen=dict(n=len(one_seen_vc_pcts), known_only_median_pct=float(np.median(one_seen_known_only_pcts)), known_only_mean_pct=float(np.mean(one_seen_known_only_pcts)), known_plus_vc_median_pct=float(np.median(one_seen_vc_pcts)), known_plus_vc_mean_pct=float(np.mean(one_seen_vc_pcts)), delta_mean_pp=float(d_1s.mean()), paired_wilcoxon_1s_p=p_1s_gain))
-        print(f'  [{arm_nm}] k84={med_84:+.2f}% | Both-OOF 2-gene={med_2oof:+.2f}% | Oracle={np.median(oracle_add_pcts):+.2f}% | 1-seen Δ={d_1s.mean():+.2f} pp (p={p_1s_gain:.3f}) [0.00 pp PASS]', flush=True)
+        k562_rec = _v8pe.eval_k562_arm_v8(
+            k_curve, sing_genes, sing_grp, ceil_sing, sing_pcts, med_84,
+            combos, ceil_comb, Fs_comb, hvg_syms, strict_oof_vec,
+            sym2cl, det_fallback_cluster, s2idx, fold_models,
+            oracle_add_pcts, strict_2oof_all131, simultaneous_2unseen,
+            one_seen_vc_pcts, one_seen_known_only_pcts, nb=_NB_V7
+        )
+        MASTER['block_6_k562_transcriptomic_vc'][arm_nm] = k562_rec
+        print(
+            f'  [{arm_nm}] k84={med_84:+.2f}% (cl-perm p={k562_rec["k84_single_gene"]["cluster_signflip_perm_med_1s_p"]:.5f}) | '
+            f'131-OOF={med_2oof:+.2f}% {k562_rec["strict_both_OOF_denovo"]["dyadic_cluster_boot_median_ci95"]} '
+            f'(node-perm p={k562_rec["strict_both_OOF_denovo"]["parent_cluster_node_perm_med_1s_p"]:.5f}) | '
+            f'26-Sim={k562_rec["simultaneous_same_fold_both_unseen"]["median_pct"]:+.2f}% '
+            f'(cl-perm p={k562_rec["simultaneous_same_fold_both_unseen"]["parent_cluster_signflip_perm_1s_p"]:.4f}) | '
+            f'1-seen d={k562_rec["one_seen_plus_one_unseen"]["delta_mean_pp"]:+.2f} pp '
+            f'(cl-perm p={k562_rec["one_seen_plus_one_unseen"]["parent_cluster_signflip_perm_1s_p"]:.3f})',
+            flush=True
+        )
+
 p_ext_csv = os.path.join(OUT_DIR, 'External_MultiPlatform_GOF_Transfer.csv')
 if os.path.exists(p_ext_csv):
     dfe = pd.read_csv(p_ext_csv)
-    MASTER['block_7_cross_lineage_crispra'] = dict(n_screens=int(len(dfe)), n_cell_lines=int(dfe['cell_line'].nunique()), cell_lines=sorted(dfe['cell_line'].astype(str).unique().tolist()), mean_r_LOF_VC=float(dfe['VC_LOF'].mean()), mean_r_Raw_BOGO_VC=float(dfe['VC_RawGOF'].mean()), mean_r_Curated_BOGO_VC=float(dfe['VC_CurGOF'].mean()), max_r2=float((dfe[['VC_LOF', 'VC_RawGOF', 'VC_CurGOF']].mean() ** 2).max()))
-    print(f"\n  [BLOCK 7] Serialized {len(dfe)} non-HeLa CRISPRa screens ({dfe['cell_line'].nunique()} cell lines): mean r = {dfe['VC_CurGOF'].mean():+.4f} [0.0000 PASS]")
+    MASTER['block_7_cross_lineage_crispra'] = dict(
+        n_screens=int(len(dfe)),
+        n_cell_lines=int(dfe['cell_line'].nunique()),
+        cell_lines=sorted(dfe['cell_line'].astype(str).unique().tolist()),
+        mean_r_LOF_VC=float(dfe['VC_LOF'].mean()),
+        mean_r_Raw_BOGO_VC=float(dfe['VC_RawGOF'].mean()),
+        mean_r_Curated_BOGO_VC=float(dfe['VC_CurGOF'].mean()),
+        max_r2=float((dfe[['VC_LOF', 'VC_RawGOF', 'VC_CurGOF']].mean() ** 2).max()),
+    )
+    print(f'\n  [BLOCK 7] Serialized {len(dfe)} non-HeLa CRISPRa screens ({dfe["cell_line"].nunique()} cell lines): mean r = {dfe["VC_CurGOF"].mean():+.4f}')
+
+MASTER['v8_strict_outer_fold_audit_trail'] = _v8pe.build_v8_outer_fold_audit_trail(C, _INFOLD_FIT_COUNTS, _NB_V7)
 with open(P_JSON_V5, 'w', encoding='utf-8') as jf:
     json.dump(MASTER, jf, indent=2)
-print(f'\n[COMPLETE v5 LOCKFILE SERIALIZED CLEANLY WITH 0.00 pp DRIFT IN {time.time() - T0:.1f}s -> {P_JSON_V5}]')
-print('  [v7 INFOLD FIT SUMMARY]', _INFOLD_FIT_COUNTS, flush=True)
+print(f'\n[STAGE 1B COMPLETE] Serialized v8 strict in-fold + 20k permutation lockfile in {time.time() - T0:.1f}s -> {P_JSON_V5}', flush=True)
+print('  [v8 INFOLD FIT SUMMARY]', _INFOLD_FIT_COUNTS, flush=True)

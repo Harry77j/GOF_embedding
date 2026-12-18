@@ -1,15 +1,14 @@
-# Core dependencies for BOGO-Std-v1 analysis pipeline (Python 3.10-3.12)
-# Exact workstation package versions are archived in requirements_pinned.txt
 numpy>=1.26,<2.1
 scipy>=1.13
 pandas>=2.2
-pyarrow>=14.0
+pyarrow>=15.0
 scikit-learn>=1.5
 statsmodels>=0.14
 scanpy>=1.10
 anndata>=0.10
 torch>=2.3
-transformers>=4.40
-safetensors>=0.4
-huggingface-hub>=0.23
+transformers>=4.41
+huggingface_hub>=0.23
+matplotlib>=3.8
 openpyxl>=3.1
+python-docx>=1.1

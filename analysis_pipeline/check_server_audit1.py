@@ -45,7 +45,7 @@ if os.path.exists(P_BUILD):
                     shown.add(k)
             print("  " + "-" * 70)
 
-default_hsr = "./external_data/DATA1/kimlab_gdrive/KBJ/20241121_백업/2.Work/결과값/Bioinformatic/Harry/High Saturation Retesting/RQ024918_all_meanFC_allpval.xlsx"
+default_hsr = "./external_data/DATA1/lab_gdrive/KBJ/20241121_백업/2.Work/결과값/Bioinformatic/Harry/High Saturation Retesting/RQ024918_all_meanFC_allpval.xlsx"
 if os.path.exists(default_hsr) and default_hsr not in hsr_xlsx_candidates:
     hsr_xlsx_candidates.append(default_hsr)
 

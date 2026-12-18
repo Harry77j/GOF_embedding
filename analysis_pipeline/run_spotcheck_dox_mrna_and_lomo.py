@@ -35,7 +35,7 @@ except Exception:
 from scipy import stats
 from sklearn.model_selection import GroupKFold
 
-BASE_AI  = "."
+BASE_AI  = os.environ.get("BOGO_BASE_DIR", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT_DIR  = os.path.join(BASE_AI, "bogo_standardized_corpus")
 P_CORPUS = os.path.join(OUT_DIR, "BOGO_FullORFeome_Standardized_Corpus_v1.pkl")
 P_ALIAS  = os.path.join(BASE_AI, "alias_map.pkl")
@@ -138,7 +138,7 @@ def map_any_gene_id(raw_id):
 tpm_cands = (
     glob.glob("./external_data/rnaseq_analysis/**/RQ024478*TPM*.xlsx", recursive=True) +
     glob.glob("./rnaseq_analysis/**/RQ024478*TPM*.xlsx", recursive=True) +
-    glob.glob("./external_data/DATA1/kimlab_gdrive/**/RQ024478*TPM*.xlsx", recursive=True)
+    glob.glob("./external_data/DATA1/lab_gdrive/**/RQ024478*TPM*.xlsx", recursive=True)
 )
 p_tpm = tpm_cands[0] if tpm_cands else None
 
